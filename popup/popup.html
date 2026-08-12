@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>X 自动取关助手</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="../icons/icon-32.png" width="22" height="22" alt="" />
+      <div>
+        <h1>X 自动取关助手</h1>
+        <p class="sub">@pietehao · skyzg.com · V2</p>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button type="button" class="tab active" data-tab="home" role="tab" aria-selected="true">首页</button>
+    <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false">设置</button>
+    <button type="button" class="tab" data-tab="help" role="tab" aria-selected="false">说明</button>
+  </nav>
+
+  <section id="panel-home" class="panel active">
+    <p class="hint top-hint" id="accountHint">尚未扫描账号</p>
+    <p class="hint top-hint">
+      扫描会自动进入<strong>自己的正在关注</strong>。关闭弹窗/切到其它标签任务仍继续；看扩展图标角标可知进度。
+    </p>
+
+    <div class="status-card">
+      <div class="status-row"><span>状态</span><strong id="statusText">空闲</strong></div>
+      <div class="status-row"><span>已扫描人数</span><strong id="scanCountText">0</strong></div>
+      <div class="status-row"><span>本轮成功取关</span><strong id="countText">0</strong></div>
+      <div class="status-row"><span>本轮失败</span><strong id="failText">0</strong></div>
+      <div class="status-row"><span>最近日志</span><strong id="logText" class="log">—</strong></div>
+    </div>
+
+    <button type="button" id="btnScan" class="btn primary">① 扫描关注列表</button>
+    <button type="button" id="btnOpenManager" class="btn secondary">② 打开勾选名单</button>
+    <button type="button" id="btnStop" class="btn danger" hidden>停止</button>
+    <button type="button" id="btnClearOrphans" class="btn ghost">清理失联任务</button>
+    <button type="button" id="btnOpenFollowing" class="btn ghost">打开「正在关注」页</button>
+  </section>
+
+  <section id="panel-settings" class="panel">
+    <label class="field-label" for="delayMin">取关最小间隔（秒，2–120）</label>
+    <input id="delayMin" class="input" type="number" min="2" max="120" step="1" value="4" />
+
+    <label class="field-label" for="delayMax">取关最大间隔（秒，3–180）</label>
+    <input id="delayMax" class="input" type="number" min="3" max="180" step="1" value="9" />
+
+    <label class="field-label" for="scrollEvery">每取关 N 人后多滚屏（兼容字段）</label>
+    <input id="scrollEvery" class="input" type="number" min="1" max="50" step="1" value="3" />
+
+    <label class="field-label" for="scanMaxUsers">扫描人数上限（50–5000）</label>
+    <input id="scanMaxUsers" class="input" type="number" min="50" max="5000" step="50" value="3000" />
+
+    <label class="field-label" for="scanSpeed">扫描速度（仅扫描，不影响取关）</label>
+    <select id="scanSpeed" class="input">
+      <option value="fast" selected>快（默认，约 2.5–4× 旧版）</option>
+      <option value="normal">中</option>
+      <option value="careful">稳（接近旧版，列表难加载时用）</option>
+    </select>
+
+    <label class="field-label" for="whitelist">永久白名单（用户名）</label>
+    <textarea id="whitelist" class="textarea" rows="3" placeholder="逗号或换行分隔"></textarea>
+
+    <label class="check">
+      <input type="checkbox" id="confirmBeforeStart" checked />
+      取关前二次确认
+    </label>
+
+    <button type="button" id="btnSave" class="btn primary">保存设置</button>
+    <p class="hint" id="saveHint"></p>
+  </section>
+
+  <section id="panel-help" class="panel">
+    <div class="help">
+      <h2>V2 安全流程</h2>
+      <ol>
+        <li>登录 x.com → 扫描（自动进自己的正在关注）</li>
+        <li>打开勾选名单，按账号查看</li>
+        <li>勾选后取关：绑定标签页 + 校验真实成功</li>
+      </ol>
+      <h2>修复项</h2>
+      <ul>
+        <li>名单按账号隔离</li>
+        <li>禁止在别人的 following 页执行</li>
+        <li>确认框/按钮状态校验，失败不计成功</li>
+        <li>停止约 1 秒内可中断等待</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer class="footer">V2.1.2 · @pietehao · www.skyzg.com</footer>
+  <script src="popup.js"></script>
+</body>
+</html>
