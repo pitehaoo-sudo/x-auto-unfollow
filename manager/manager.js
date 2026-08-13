@@ -330,14 +330,29 @@ async function ensureBoundFollowingTab(accountId) {
     $("runLog").textContent = "正在打开自己的「正在关注」…";
     await chrome.tabs.update(tab.id, { url: followingUrl, active: true });
     await waitComplete(tab.id);
-    await sleep(1000);
-    ctx = await bg("RESOLVE_TAB_ACCOUNT", { tabId: tab.id });
-    if (ctx?.accountId && ctx.accountId.toLowerCase() !== accountId.toLowerCase()) {
-      throw new Error(`跳转后账号不一致 @${ctx.accountId}`);
+    const acc = accountId.toLowerCase();
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      ctx = await bg("RESOLVE_TAB_ACCOUNT", { tabId: tab.id });
+      if (
+        ctx?.onOwnFollowing &&
+        ctx.accountId &&
+        String(ctx.accountId).toLowerCase() === acc
+      ) {
+        boundTabId = tab.id;
+        updateCtxInfo();
+        return tab;
+      }
+      if (ctx?.onOwnFollowing && ctx.accountId) {
+        if (String(ctx.accountId).toLowerCase() !== acc) {
+          throw new Error(`跳转后账号不一致：任务 @${acc}，页面 @${ctx.accountId}`);
+        }
+        boundTabId = tab.id;
+        updateCtxInfo();
+        return tab;
+      }
     }
-    if (!ctx?.onOwnFollowing) {
-      throw new Error("未能进入自己的正在关注页，请手动打开后重试");
-    }
+    throw new Error("未能进入自己的正在关注页（侧栏账号未就绪），请手动打开后重试");
   } else {
     await chrome.tabs.update(tab.id, { active: true });
   }

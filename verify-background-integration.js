@@ -92,6 +92,8 @@ function makeHarness({ sessionSeed = {}, activeGetDelay = 0 } = {}) {
         return { ok: true };
       },
       create: async () => ({ id: 99 }),
+      onRemoved: { addListener() {} },
+      onReplaced: { addListener() {} },
     },
     scripting: { executeScript: async () => {} },
   };
@@ -355,6 +357,37 @@ test("STOP cancels pending and rejects late resume", async () => {
   assert.strictEqual(finished.ok, true);
   assert.strictEqual(h.jobs().find((job) => job.jobId === jobId).state, "cancelled");
   assert.strictEqual(next.ok, true);
+});
+
+test("closing the bound tab releases the job lock", async () => {
+  const h = makeHarness();
+  await h.sleep(0);
+  const started = await h.send({ type: "START_SCAN", tabId: 1, accountId: "alice" });
+  assert.strictEqual(started.ok, true);
+  assert.strictEqual(typeof h.context.handleTabClosed, "function");
+  const closed = await h.context.handleTabClosed(1, "标签页已关闭");
+  assert.strictEqual(closed.ok, true);
+  assert.strictEqual(closed.interrupted, 1);
+  const job = h.jobs().find((row) => row.jobId === started.status.jobId);
+  assert.strictEqual(job.running, false);
+  assert.strictEqual(job.state, "interrupted");
+  const next = await h.send({ type: "START_SCAN", tabId: 2, accountId: "bob" });
+  assert.strictEqual(next.ok, true);
+  h.dispose();
+});
+
+test("tab replace remaps tabId and keeps the lock", async () => {
+  const h = makeHarness();
+  await h.sleep(0);
+  const started = await h.send({ type: "START_SCAN", tabId: 1, accountId: "alice" });
+  const jobId = started.status.jobId;
+  await h.context.handleTabReplaced(77, 1);
+  const job = h.jobs().find((row) => row.jobId === jobId);
+  assert.strictEqual(job.tabId, 77);
+  assert.strictEqual(job.running, true);
+  const second = await h.send({ type: "START_SCAN", tabId: 2, accountId: "bob" });
+  assert.strictEqual(second.ok, false);
+  h.dispose();
 });
 
 (async () => {

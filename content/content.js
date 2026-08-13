@@ -1,8 +1,9 @@
 /**
- * 内容脚本 V2.1.6
+ * 内容脚本 V2.1.7
  * PR-A 强成功 · PR-D 严格停止 · PR-E 回关三态 · PR-F 完整滚动
  * V2.1.4：跳转恢复轮询、SAVE 成功才跳转
  * V2.1.6：后台心跳唤醒 sleep（切走标签页也不停）
+ * V2.1.7：回关多语言 + 未覆盖语言 unknown；主栏触底文案
  */
 (() => {
   if (window.__X_AUTO_UNFOLLOW_V21__) return;
@@ -34,6 +35,25 @@
 
   const STATS_CACHE = new Map();
   let resumeInFlight = false;
+
+  /** 与 classifyFollowsYou 覆盖语言对齐；只匹配徽章，不拿来当按钮文案 */
+  const FOLLOWS_YOU_RE =
+    /关注了你|跟著你|Follows you|Folgt dir|Vous suit|Te sigue|Ti segue|フォローされています|나를 팔로우합니다|Segue você|Segue-te|Читает вас|يتابعك|Volgt jou|Obserwuje cię|Seni takip ediyor|Mengikutimu|ติดตามคุณ|Đã theo dõi bạn|Följer dig|Følger dig|Seuraa sinua|Følger deg|Sleduje vás|Σας ακολουθεί|עוקב אחריך|आपको फ़ॉलो|Követ téged|Te urmărește|Читає вас/i;
+
+  const FOLLOWS_YOU_LOCALES = new Set([
+    "zh", "en", "de", "fr", "es", "it", "ja", "ko", "pt", "ru", "ar", "nl",
+    "pl", "tr", "id", "th", "vi", "sv", "da", "fi", "nb", "no", "cs", "el",
+    "he", "hi", "hu", "ro", "uk",
+  ]);
+
+  function isFollowsYouLocaleCovered() {
+    const raw = String(
+      document.documentElement?.lang || navigator.language || ""
+    ).toLowerCase();
+    const lang = raw.split(/[-_]/)[0];
+    if (!lang) return true;
+    return FOLLOWS_YOU_LOCALES.has(lang);
+  }
   /** @type {chrome.runtime.Port | null} */
   let jobPort = null;
   /** @type {Set<{ end: number, resolve: () => void, timer: any }>} */
@@ -281,12 +301,10 @@
 
   function hasFollowsYouBadge(cell) {
     const t = (cell.innerText || cell.textContent || "").replace(/\s+/g, " ");
-    if (/关注了你|跟著你|Follows you|Folgt dir|Vous suit|Te sigue|Ti segue/i.test(t)) {
-      return true;
-    }
+    if (FOLLOWS_YOU_RE.test(t)) return true;
     for (const b of cell.querySelectorAll("span")) {
       const s = (b.textContent || "").trim();
-      if (/^(关注了你|Follows you|Folgt dir|Vous suit)$/i.test(s)) return true;
+      if (s && FOLLOWS_YOU_RE.test(s) && s.length < 40) return true;
     }
     return false;
   }
@@ -301,14 +319,16 @@
           hasUnfollowBtn: !!findUnfollowButton(cell),
         })
       : !!(screenName && (findFollowButton(cell) || findUnfollowButton(cell)));
+    const localeCovered = isFollowsYouLocaleCovered();
     return Core
       ? Core.classifyFollowsYou({
           hasFollowsYouBadge: hasFollowsYouBadge(cell),
           cellReady: ready,
+          localeCovered,
         })
       : hasFollowsYouBadge(cell)
         ? "yes"
-        : ready
+        : ready && localeCovered
           ? "no"
           : "unknown";
   }
@@ -458,15 +478,28 @@
   function atPageBottom() {
     const el = document.scrollingElement || document.documentElement;
     const primary = document.querySelector('[data-testid="primaryColumn"]');
+    const windowScrollMax = (el?.scrollHeight || 0) - (el?.clientHeight || 0);
+    const windowScrollTop = el?.scrollTop || 0;
+    const primaryScrollMax = primary
+      ? (primary.scrollHeight || 0) - (primary.clientHeight || 0)
+      : 0;
+    const primaryScrollTop = primary?.scrollTop || 0;
+    const primaryTailText = (primary?.innerText || "").slice(-800);
+
+    if (Core?.shouldTreatAsListBottom) {
+      return Core.shouldTreatAsListBottom({
+        windowScrollTop,
+        windowScrollMax,
+        primaryScrollTop,
+        primaryScrollMax,
+        primaryTailText,
+      }).bottom;
+    }
+
     const targets = [el, primary].filter(Boolean);
     for (const t of targets) {
       const max = (t.scrollHeight || 0) - (t.clientHeight || 0);
       if (max > 200 && t.scrollTop >= max - 80) return true;
-    }
-    // 文案
-    const body = document.body?.innerText || "";
-    if (/建议关注|Who to follow|没有更多|Nothing to see/i.test(body.slice(-500))) {
-      /* weak signal */
     }
     return false;
   }
@@ -1191,7 +1224,7 @@
     return false;
   });
 
-  pushStatus({ stateLabel: "空闲", log: "内容脚本 v2.1.6 已加载" });
+  pushStatus({ stateLabel: "空闲", log: "内容脚本 v2.1.7 已加载" });
   // 启动即尝试恢复；pageshow（含 bfcache）再试一次
   resumePending().catch(() => {});
   window.addEventListener("pageshow", () => {

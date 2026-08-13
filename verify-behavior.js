@@ -118,6 +118,28 @@ test("PR-E: ready without badge => no", () => {
   assert.strictEqual(Core.classifyFollowsYou({ hasFollowsYouBadge: false, cellReady: true }), "no");
 });
 
+test("PR-E: uncovered locale ready without badge => unknown", () => {
+  assert.strictEqual(
+    Core.classifyFollowsYou({
+      hasFollowsYouBadge: false,
+      cellReady: true,
+      localeCovered: false,
+    }),
+    "unknown"
+  );
+});
+
+test("PR-E: covered locale ready without badge stays no", () => {
+  assert.strictEqual(
+    Core.classifyFollowsYou({
+      hasFollowsYouBadge: false,
+      cellReady: true,
+      localeCovered: true,
+    }),
+    "no"
+  );
+});
+
 test("PR-E: one-click only selects no", () => {
   assert.strictEqual(Core.canOneClickSelectNonFollower("no"), true);
   assert.strictEqual(Core.canOneClickSelectNonFollower("yes"), false);
@@ -640,6 +662,63 @@ test("V2.1.5 source: scan speed pace + throttle merge", () => {
   assert.ok(pop.includes('id="scanSpeed"'));
 });
 
+test("list bottom: scroll near end", () => {
+  const d = Core.shouldTreatAsListBottom({
+    windowScrollTop: 5000,
+    windowScrollMax: 5050,
+    primaryScrollTop: 0,
+    primaryScrollMax: 0,
+    primaryTailText: "",
+  });
+  assert.strictEqual(d.bottom, true);
+  assert.strictEqual(d.reason, "window_scroll");
+});
+
+test("list bottom: Who to follow at top of long list is NOT bottom", () => {
+  const d = Core.shouldTreatAsListBottom({
+    windowScrollTop: 0,
+    windowScrollMax: 8000,
+    primaryScrollTop: 0,
+    primaryScrollMax: 8000,
+    primaryTailText: "Who to follow",
+  });
+  assert.strictEqual(d.bottom, false);
+});
+
+test("list bottom: short list with 建议关注 is bottom", () => {
+  const d = Core.shouldTreatAsListBottom({
+    windowScrollTop: 0,
+    windowScrollMax: 50,
+    primaryScrollTop: 0,
+    primaryScrollMax: 50,
+    primaryTailText: "alice 建议关注 更多",
+  });
+  assert.strictEqual(d.bottom, true);
+  assert.strictEqual(d.reason, "end_text");
+});
+
+test("list bottom: primary tail after scroll", () => {
+  const d = Core.shouldTreatAsListBottom({
+    windowScrollTop: 200,
+    windowScrollMax: 5000,
+    primaryScrollTop: 200,
+    primaryScrollMax: 4000,
+    primaryTailText: "foo Who to follow bar",
+  });
+  assert.strictEqual(d.bottom, true);
+});
+
+test("list bottom: empty primary tail is not bottom", () => {
+  const d = Core.shouldTreatAsListBottom({
+    windowScrollTop: 0,
+    windowScrollMax: 5000,
+    primaryScrollTop: 0,
+    primaryScrollMax: 4000,
+    primaryTailText: "alice bob",
+  });
+  assert.strictEqual(d.bottom, false);
+});
+
 test("V2.1.6 source: background keepalive + tick wake + no discard", () => {
   const bg = fs.readFileSync(path.join(__dirname, "background.js"), "utf8");
   assert.ok(bg.includes("ensureHeartbeat"));
@@ -651,6 +730,25 @@ test("V2.1.6 source: background keepalive + tick wake + no discard", () => {
   assert.ok(ct.includes("flushSleepWaiters"));
   assert.ok(ct.includes("JOB_TICK"));
   assert.ok(ct.includes("job-keepalive"));
+});
+
+test("V2.1.7 source: tab close lock release + manager retry + locale + bottom", () => {
+  const bg = fs.readFileSync(path.join(__dirname, "background.js"), "utf8");
+  assert.ok(bg.includes("handleTabClosed"));
+  assert.ok(bg.includes("onRemoved"));
+  assert.ok(bg.includes("TICK_MISS_LIMIT"));
+  const ct = fs.readFileSync(path.join(__dirname, "content/content.js"), "utf8");
+  assert.ok(ct.includes("shouldTreatAsListBottom"));
+  assert.ok(ct.includes("isFollowsYouLocaleCovered"));
+  assert.ok(ct.includes("localeCovered"));
+  const mgr = fs.readFileSync(path.join(__dirname, "manager/manager.js"), "utf8");
+  assert.ok(mgr.includes("侧栏账号未就绪"));
+  assert.ok(mgr.includes("i < 30"));
+  const pop = fs.readFileSync(path.join(__dirname, "popup/popup.js"), "utf8");
+  assert.ok(pop.includes('status.type === "SCAN"'));
+  const html = fs.readFileSync(path.join(__dirname, "popup/popup.html"), "utf8");
+  assert.ok(!html.includes('id="scrollEvery"'));
+  assert.ok(html.includes("V2.1.7"));
 });
 
 // ── 汇总 ─────────────────────────────────────────────────

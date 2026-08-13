@@ -40,7 +40,6 @@ async function loadSettings() {
   const data = { ...DEFAULTS, ...(res?.settings || {}) };
   $("delayMin").value = data.delayMin;
   $("delayMax").value = data.delayMax;
-  $("scrollEvery").value = data.scrollEvery;
   $("scanMaxUsers").value = data.scanMaxUsers;
   if ($("scanSpeed")) {
     $("scanSpeed").value = ["fast", "normal", "careful"].includes(data.scanSpeed)
@@ -67,14 +66,12 @@ async function refreshAccountCount() {
 async function saveSettings() {
   let delayMin = Number($("delayMin").value);
   let delayMax = Number($("delayMax").value);
-  let scrollEvery = Number($("scrollEvery").value);
   let scanMaxUsers = Number($("scanMaxUsers").value);
 
   const errors = [];
   if (!(delayMin >= 2 && delayMin <= 120)) errors.push("最小间隔须 2–120 秒");
   if (!(delayMax >= 3 && delayMax <= 180)) errors.push("最大间隔须 3–180 秒");
   if (delayMax < delayMin) errors.push("最大间隔不能小于最小间隔");
-  if (!(scrollEvery >= 1 && scrollEvery <= 50)) errors.push("滚屏间隔 1–50");
   if (!(scanMaxUsers >= 50 && scanMaxUsers <= 5000)) errors.push("扫描上限 50–5000");
 
   if (errors.length) {
@@ -92,7 +89,6 @@ async function saveSettings() {
     patch: {
       delayMin,
       delayMax,
-      scrollEvery,
       scanMaxUsers,
       scanSpeed,
       whitelist: $("whitelist").value.trim(),
@@ -116,7 +112,10 @@ function applyStatus(status) {
   if (status.jobId) lastJobId = status.jobId;
   $("statusText").textContent = status.stateLabel || status.state || "空闲";
   $("countText").textContent = String(status.unfollowed ?? 0);
-  if (status.scanned != null) $("scanCountText").textContent = String(status.scanned);
+  // 取关任务 scanned 恒为 0，不能覆盖「已扫描人数」
+  if (status.type === "SCAN" && status.scanned != null) {
+    $("scanCountText").textContent = String(status.scanned);
+  }
   $("logText").textContent = status.log || "—";
   if (status.failed != null) {
     $("failText").textContent = String(status.failed);

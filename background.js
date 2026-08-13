@@ -1,9 +1,10 @@
 /**
- * 后台任务控制器 V2.1.6
+ * 后台任务控制器 V2.1.7
  * PR-B session 持久化 · PR-C 任务锁 · PR-G 合并策略
  * V2.1.4：过期 pending 清锁、启动保留过渡保护
  * V2.1.5：scanSpeed 设置
  * V2.1.6：任务心跳 + 禁丢弃标签 + 图标角标（弹窗关闭/切后台仍继续）
+ * V2.1.7：关标签清锁、TICK 连续失败对账
  */
 /* global XUnfollowCore, XJobRaces */
 importScripts("lib/core-logic.js");
@@ -31,11 +32,19 @@ const TRANSITION_GRACE_MS = 90_000;
 const STOP_GRACE_MS = 15_000;
 const PENDING_TTL_MS = XJobRaces.PENDING_TTL_MS || 3 * 60 * 1000;
 const HEARTBEAT_MS = 250;
+/** 连续 JOB_TICK 失败这么多次后再对账（约 2s，跳转宽限仍由 reconcile 保护） */
+const TICK_MISS_LIMIT = 8;
 
 /** @type {ReturnType<typeof setInterval> | null} */
 let heartbeatTimer = null;
 /** tabId → 禁止丢弃前的 autoDiscardable 状态 */
 const tabDiscardPrev = new Map();
+/** jobId → 连续 JOB_TICK 失败次数 */
+const tickMisses = new Map();
+
+function clearTickMiss(jobId) {
+  if (jobId) tickMisses.delete(jobId);
+}
 
 function enqueueWrite(fn) {
   writeQueue = writeQueue.then(fn).catch((e) => console.warn("[storage]", e));
@@ -234,8 +243,15 @@ async function tickRunningJobs() {
         type: "JOB_TICK",
         jobId: job.jobId,
       });
+      clearTickMiss(job.jobId);
     } catch {
-      // 跳转/加载中可能短暂失败；对账逻辑另处理
+      const n = (tickMisses.get(job.jobId) || 0) + 1;
+      tickMisses.set(job.jobId, n);
+      if (n >= TICK_MISS_LIMIT) {
+        tickMisses.set(job.jobId, 0);
+        // 跳转/loading/pending 仍由 reconcile 保护，不会误杀
+        await reconcileJob(job);
+      }
     }
   }
 }
@@ -258,6 +274,19 @@ chrome.runtime.onConnect.addListener((port) => {
     stopHeartbeatIfIdle();
   });
 });
+
+if (chrome.tabs.onRemoved?.addListener) {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    handleTabClosed(tabId, "标签页已关闭").catch((e) => console.warn("[tab closed]", e));
+  });
+}
+if (chrome.tabs.onReplaced?.addListener) {
+  chrome.tabs.onReplaced.addListener((addedTabId, removedTabId) => {
+    handleTabReplaced(addedTabId, removedTabId).catch((e) =>
+      console.warn("[tab replaced]", e)
+    );
+  });
+}
 
 async function migrateLegacy() {
   const data = await chrome.storage.local.get(null);
@@ -548,6 +577,7 @@ async function claimPendingJob({ jobId, tabId, accountId }) {
 async function markJobInterrupted(job, reason) {
   if (!job) return;
   const tabId = job.tabId;
+  clearTickMiss(job.jobId);
   job.running = false;
   job.state = job.cancelRequested ? "cancelled" : "interrupted";
   job.stateLabel = job.cancelRequested ? "已取消" : "已中断";
@@ -557,6 +587,69 @@ async function markJobInterrupted(job, reason) {
   broadcastJob(job);
   await restoreTabDiscardable(tabId);
   await persistJobs();
+}
+
+/**
+ * 绑定标签被关掉：立刻清锁 + 丢掉该 tab 的 pending。
+ * 与 START/STOP 同队列，避免和启动 ACK 交叉。
+ */
+async function handleTabClosed(tabId, reason) {
+  if (tabId == null) return { ok: false, interrupted: 0 };
+  await ensureRestored();
+  return enqueueTask(async () => {
+    const pendingJobs = await getPendingJobs();
+    let pendingDirty = false;
+    for (const [id, p] of Object.entries(pendingJobs)) {
+      if (p && p.preferredTabId === tabId) {
+        delete pendingJobs[id];
+        pendingDirty = true;
+      }
+    }
+    if (pendingDirty) await chrome.storage.session.set({ pendingJobs });
+
+    let n = 0;
+    for (const job of Array.from(jobs.values())) {
+      if (job.tabId !== tabId) continue;
+      clearTickMiss(job.jobId);
+      if (job.running) {
+        await markJobInterrupted(job, reason || "标签页已关闭");
+        n += 1;
+      }
+    }
+    tabDiscardPrev.delete(tabId);
+    return { ok: true, interrupted: n };
+  });
+}
+
+/** 丢弃恢复 / 预渲染替换：只改绑 tabId，不对账杀掉 */
+async function handleTabReplaced(addedTabId, removedTabId) {
+  if (addedTabId == null || removedTabId == null) return { ok: false };
+  await ensureRestored();
+  return enqueueTask(async () => {
+    const pendingJobs = await getPendingJobs();
+    let pendingDirty = false;
+    for (const p of Object.values(pendingJobs)) {
+      if (p && p.preferredTabId === removedTabId) {
+        p.preferredTabId = addedTabId;
+        pendingDirty = true;
+      }
+    }
+    if (pendingDirty) await chrome.storage.session.set({ pendingJobs });
+
+    if (tabDiscardPrev.has(removedTabId)) {
+      tabDiscardPrev.set(addedTabId, tabDiscardPrev.get(removedTabId));
+      tabDiscardPrev.delete(removedTabId);
+    }
+
+    for (const job of jobs.values()) {
+      if (job.tabId !== removedTabId) continue;
+      job.tabId = addedTabId;
+      clearTickMiss(job.jobId);
+      if (job.running) await protectTabFromDiscard(addedTabId);
+    }
+    await persistJobs();
+    return { ok: true };
+  });
 }
 
 /**
@@ -894,7 +987,7 @@ async function handleMessage(msg, sender) {
 
   switch (msg.type) {
     case "PING_BG":
-      return { ok: true, version: "2.1.6" };
+      return { ok: true, version: "2.1.7" };
 
     case "GET_SETTINGS":
       return { ok: true, settings: await getSettings() };
