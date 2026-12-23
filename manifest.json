@@ -1,15 +1,15 @@
 {
   "manifest_version": 3,
-  "name": "X 自动取关助手",
+  "name": "X Auto Unfollow",
   "version": "2.1.7",
-  "description": "V2.1.7：关标签清锁、名单页跳转重试、回关语言、触底判定。@pietehao · skyzg.com",
+  "description": "Chrome MV3 extension to scan your X Following list and unfollow safely with checklists, delays, and whitelists.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
     "128": "icons/icon-128.png"
   },
   "action": {
-    "default_title": "X 自动取关助手",
+    "default_title": "X Auto Unfollow",
     "default_popup": "popup/popup.html",
     "default_icon": {
       "16": "icons/icon-16.png",
@@ -19,21 +19,36 @@
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["storage", "scripting", "tabs"],
+  "permissions": [
+    "storage",
+    "scripting",
+    "tabs"
+  ],
   "host_permissions": [
     "https://x.com/*",
     "https://twitter.com/*"
   ],
   "content_scripts": [
     {
-      "matches": ["https://x.com/*", "https://twitter.com/*"],
-      "js": ["content/network-hook.js"],
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "content/network-hook.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://x.com/*", "https://twitter.com/*"],
-      "js": ["lib/core-logic.js", "content/content.js"],
+      "matches": [
+        "https://x.com/*",
+        "https://twitter.com/*"
+      ],
+      "js": [
+        "lib/core-logic.js",
+        "content/content.js"
+      ],
       "run_at": "document_idle"
     }
   ]
